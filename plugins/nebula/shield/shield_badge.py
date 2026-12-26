@@ -30,7 +30,7 @@ import sys
 import time
 from pathlib import Path
 
-from brand import SHIELD_CLASS_ICONS, SHIELD_ICON, icon, icon_flash, logo, wings_icon
+from brand import SHIELD_CLASS_ICONS, SHIELD_ICON, icon, icon_flash, intro_progress, logo, morph, wings_icon
 from settings import excluded, resolve_config
 from termbg import background
 from transcript_state import records, turn_ended
@@ -115,14 +115,21 @@ def bar(level: float, cells: int = 5) -> str:
     return '▰' * n + '▱' * (cells - n)
 
 
-def render(levels: dict, icons: bool, lead_icon: str = '') -> str:
+def render(levels: dict, icons: bool, lead_icon: str = '', intro=1.0, now: float = 0.0) -> str:
+    """intro: None = the words (and numbers) a new session opens with, 0..1 = morphing into the pictures, 1 = the
+    pictures and bars only (pilot, 2026-12-26: words first, then they morph into the icons, once per session; the
+    numbers go after the phase-out). With icons off, always the words and numbers."""
     parts = []
     for k in ORDER:
         lv, cert = levels[k]
         r, g, b = rgb(lv)
         style = (BLINK + BOLD if (lv >= 1.0 and cert) else '') + f'\x1b[38;2;{r};{g};{b}m'
-        name = SHIELD_CLASS_ICONS[k] if icons else LABEL[k]     # pictures, not words (pilot, 2026-12-26)
-        parts.append(f"{style}{name} {bar(lv)} {min(lv, 9.9):.1f}{RESET}")
+        if not icons:
+            parts.append(f"{style}{LABEL[k]} {bar(lv)} {min(lv, 9.9):.1f}{RESET}")
+            continue
+        name = morph(LABEL[k], SHIELD_CLASS_ICONS[k], intro, now)
+        number = f" {min(lv, 9.9):.1f}" if intro is None or intro < 1 else ''
+        parts.append(f"{style}{name} {bar(lv)}{number}{RESET}")
     worst = max(v[0] for v in levels.values())
     r, g, b = rgb(worst)
     lead = (lead_icon or icon(SHIELD_ICON)) if icons else f"\x1b[38;2;{r};{g};{b}m🛡{RESET}"   # S30; 🛡 = backup
@@ -182,8 +189,10 @@ def main() -> None:
     brand = cfg['brand']
     # S51 (pilot): the shield flashes shiny (3 frames, 2.4–2.9 s) whenever a NEW judgement lands (brand.icon_flash)
     lead = icon_flash(SHIELD_ICON, f"shield:{event['session_id']}", f"{row[1]}|{row[0]}", time.time())
+    now = time.time()
+    intro = intro_progress(f"intro:{event['session_id']}", now)
     if args.row:
-        print(render(levels, brand['icons'] is True, lead) + note)
+        print(render(levels, brand['icons'] is True, lead, intro, now) + note)
         return
     if brand['enabled'] is not True:
         print(render(levels, False) + note)
@@ -205,7 +214,7 @@ def main() -> None:
     lines = list(rows)
     if brand['icons'] is True:
         word = icon(wings_icon(brand['wings'])) + ' ' + word      # S32c: the chosen wings (contact sheet #)
-    lines[k] = rows[k] + '  ' + render(levels, brand['icons'] is True, lead) + '  ' + word + note
+    lines[k] = rows[k] + '  ' + render(levels, brand['icons'] is True, lead, intro, now) + '  ' + word + note
     print('\n'.join(lines))
 
 
