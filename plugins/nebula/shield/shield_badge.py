@@ -30,7 +30,7 @@ import sys
 import time
 from pathlib import Path
 
-from brand import SHIELD_ICON, icon, icon_flash, logo, wings_icon
+from brand import SHIELD_CLASS_ICONS, SHIELD_ICON, icon, icon_flash, logo, wings_icon
 from settings import excluded, resolve_config
 from termbg import background
 from transcript_state import records, turn_ended
@@ -121,7 +121,8 @@ def render(levels: dict, icons: bool, lead_icon: str = '') -> str:
         lv, cert = levels[k]
         r, g, b = rgb(lv)
         style = (BLINK + BOLD if (lv >= 1.0 and cert) else '') + f'\x1b[38;2;{r};{g};{b}m'
-        parts.append(f"{style}{LABEL[k]} {bar(lv)} {min(lv, 9.9):.1f}{RESET}")
+        name = SHIELD_CLASS_ICONS[k] if icons else LABEL[k]     # pictures, not words (pilot, 2026-12-26)
+        parts.append(f"{style}{name} {bar(lv)} {min(lv, 9.9):.1f}{RESET}")
     worst = max(v[0] for v in levels.values())
     r, g, b = rgb(worst)
     lead = (lead_icon or icon(SHIELD_ICON)) if icons else f"\x1b[38;2;{r};{g};{b}m🛡{RESET}"   # S30; 🛡 = backup

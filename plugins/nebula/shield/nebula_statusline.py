@@ -27,6 +27,11 @@ Linux; nothing is blended then, so no colour is guessed) is drawn at the left; t
 and the wings + HYPERNYM.ai wordmark; hypernym's Zephyr line rides the LAST row. Brand settings come from nebula's
 settings when present (~/.nebula/config.json → brand), else BRAND_DEFAULTS (= nebula's shipped defaults).
 A part that fails shows "✖ <plugin>: <reason>" — never a blank line.
+DROPSHIP (v15): when hypernym is installed and its scripts carry dropship.py, Dropship's row (Neptune + who is here on
+the home network / distant relays + the latest message) rides the logo's TOP row (v14 put it on a line above the
+logo — the pilot: "it needs to be on the top line, not above the top line"). Empty when Dropship is off.
+COPE (v16): when cope is on for THIS window (~/.hypernym/cope/sessions/<session>.json "on": true), its recycle icon
+(brand.COPE_ICON, royal blue to green) sits on the middle row just before the wings and HYPERNYM.ai.
 NO .get(). Imports at top.
 """
 import json
@@ -36,13 +41,14 @@ import shutil
 import signal
 import subprocess
 import sys
+sys.dont_write_bytecode = True      # a cache file written into Codex's plugin copy voids the user's hook approval
 import time
 from pathlib import Path
 
-from brand import icon, logo, wings_icon
+from brand import COPE_ICON, icon, logo, wings_icon
 from termbg import background
 
-VERSION = 13                                   # a newer copy is never overwritten by an older one (refresh)
+VERSION = 16                                   # a newer copy is never overwritten by an older one (refresh)
 MARKETPLACE = 'hypernym-nebula'                # the shield's home (public)
 MARKETPLACES = ('hypernym-nebula', 'hypernym-nebula-pro')    # either plugin is found under either name
 HOME = {'nebula': 'hypernym-nebula', 'hypernym': 'hypernym-nebula-pro'}   # where each one is installed FROM
@@ -175,6 +181,14 @@ def compose(event: str) -> list:
         p.stdin.write(event)                      # small (a few KB): fits the pipe, so both parts start at once
         p.stdin.close()
         procs[name] = p
+    ship = None
+    for name, root in active:
+        script = root / 'skills' / 'hypernym' / 'scripts' / 'dropship.py'
+        if name == 'hypernym' and script.exists():
+            ship = subprocess.Popen([sys.executable, str(script), 'row'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True, start_new_session=True)
+            ship.stdin.write(event)
+            ship.stdin.close()
     deadline = time.monotonic() + TIMEOUT_S
     for name, p in procs.items():
         try:
@@ -186,10 +200,31 @@ def compose(event: str) -> list:
                 rows = [ln for ln in so.splitlines() if ln.strip()]
                 out[name] = rows if rows else [f"✖ {name}: printed nothing"]
         except subprocess.TimeoutExpired:
-            os.killpg(p.pid, signal.SIGTERM)       # the whole part (uv → python), so a hang never piles up
+            (os.killpg(p.pid, signal.SIGTERM) if hasattr(os, 'killpg') else p.kill())       # the whole part (uv → python), so a hang never piles up
             out[name] = [f"✖ {name}: no answer within {TIMEOUT_S:.0f} s"]
+    top = []
+    if ship is not None:
+        try:
+            if ship.wait(timeout=max(0.05, deadline - time.monotonic())) == 0:
+                top = [ln for ln in ship.stdout.read().splitlines() if ln.strip()][:1]
+            else:
+                top = [f"✖ dropship: {last_words(ship.stderr.read())}"]
+        except subprocess.TimeoutExpired:
+            (os.killpg(ship.pid, signal.SIGTERM) if hasattr(os, 'killpg') else ship.kill())
     return layout(out['nebula'] if 'nebula' in out else [],
-                  '  '.join(out['hypernym']) if 'hypernym' in out else '', time.time())
+                  '  '.join(out['hypernym']) if 'hypernym' in out else '', time.time(), top[0] if top else '',
+                  cope_on(event))
+
+
+def cope_on(event: str) -> bool:
+    """Is cope switched on for this window? (Its own per-window record; nothing is shown when it is off or unknown.)"""
+    try:
+        sid = json.loads(event)['session_id']
+    except (ValueError, KeyError, TypeError):
+        return False
+    f = Path.home() / '.hypernym' / 'cope' / 'sessions' / (re.sub(r'[^A-Za-z0-9_.-]', '_', str(sid)) + '.json')
+    st = load_json(f)
+    return 'on' in st and st['on'] is True
 
 
 def claude_installed_copy() -> bool:
@@ -239,8 +274,8 @@ def brand_cfg() -> dict:
     return {**BRAND_DEFAULTS, **(c['brand'] if 'brand' in c else {})}
 
 
-def plain(shield: list, zephyr: str) -> list:
-    rows = list(shield)
+def plain(shield: list, zephyr: str, ship: str = '') -> list:
+    rows = ([ship] if ship else []) + list(shield)
     if zephyr:
         if rows:
             rows[-1] = f"{rows[-1]}  {zephyr}"
@@ -249,10 +284,10 @@ def plain(shield: list, zephyr: str) -> list:
     return rows
 
 
-def layout(shield: list, zephyr: str, now: float) -> list:
+def layout(shield: list, zephyr: str, now: float, ship: str = '', cope: bool = False) -> list:
     b = brand_cfg()
     if b['enabled'] is not True:
-        return plain(shield, zephyr)
+        return plain(shield, zephyr, ship)
     bg, alpha, mode = None, b['rest_alpha'], b['mode']
     if b['bg'] == 'auto':
         try:
@@ -267,9 +302,13 @@ def layout(shield: list, zephyr: str, now: float) -> list:
     rows, word = logo(now, bg, mode, alpha, b['mark'])
     if b['icons'] is True:
         word = icon(wings_icon(b['wings'])) + ' ' + word          # the chosen wings (contact sheet #)
+    if cope:
+        word = icon(COPE_ICON) + ' ' + word                        # cope is on for this window
     k = (len(rows) - 1) // 2                                       # mid 3 rows → 1 · compact 1 → 0
     lines = list(rows)
     lines[k] = '  '.join([lines[k]] + list(shield) + [word])
+    if ship:
+        lines[0] = f"{lines[0]}  {ship}" if len(lines) > 1 else f"{ship}  {lines[0]}"   # compact (1 row): Dropship leads
     if zephyr:
         lines[-1] = f"{lines[-1]}  {zephyr}"
     return lines
