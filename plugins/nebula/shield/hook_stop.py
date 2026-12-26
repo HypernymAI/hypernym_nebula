@@ -24,7 +24,7 @@ import sys
 import time
 from pathlib import Path
 
-from brand import SHIELD_ICON
+from brand import SHIELD_CLASS_ICONS, SHIELD_ICON
 from settings import excluded, resolve_config, soliton_on
 from shield_core import Shield, sha, turn_of
 from tracker import Tracker
@@ -99,11 +99,11 @@ def judgement_line(tr: Tracker, sh: Shield, session_id: str) -> str:
     for k in ORDER:
         lv = level[k][0]
         mark = '●' if lv >= 1 else '○'
-        parts.append(f"{mark} {k} {min(lv, 9.9):.1f}×")
+        parts.append(f"{mark} {SHIELD_CLASS_ICONS[k]} {min(lv, 9.9):.1f}×")     # pictures, not words (pilot, 2026-12-26)
     worst = max(v[0] for v in level.values())
     shield = ''.join(ch for ch, _ in SHIELD_ICON[0])        # the braille shield ⠫⣿⠝ (pilot: no 🛡 emoji)
-    head = f'{shield} SHIELD' if worst < 1 else f'{shield} SHIELD ⚠'
-    return f"{head}  " + '   '.join(parts) + "   (×threshold; ≥1.0 flagged)"
+    head = shield if worst < 1 else f'{shield} ⚠'
+    return f"{head}  " + '   '.join(parts)
 
 
 def has_reply(blocks: list, final) -> bool:
